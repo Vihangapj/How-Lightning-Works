@@ -1,0 +1,960 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>How Lightning Works — Interactive Explorable</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --card: #161b22;
+      --card-2: #1c222b;
+      --border: #2a313c;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #f59e0b;
+      --blue: #58a6ff;
+      --ok: #3fb950;
+      --danger: #f85149;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+    }
+
+    .wrap {
+      max-width: 1020px;
+      margin: 0 auto;
+      padding: 24px 18px 56px;
+      display: grid;
+      gap: 24px;
+    }
+
+    h1 { margin: 0 0 8px; font-size: clamp(1.65rem, 3.2vw, 2.25rem); }
+    h2 { margin: 0 0 6px; font-size: 1.25rem; }
+    h3 { margin: 0 0 6px; font-size: 1rem; }
+    p { margin: 0; color: var(--muted); font-size: 0.93rem; }
+
+    .hero {
+      display: grid;
+      grid-template-columns: 1.3fr 0.85fr;
+      gap: 20px;
+      align-items: center;
+    }
+    @media (max-width: 720px) { .hero { grid-template-columns: 1fr; } }
+
+    .hero-gif {
+      width: 100%;
+      height: auto;
+      display: block;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+    }
+
+    .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(310px, 1fr)); gap: 16px; }
+
+    button, select {
+      background: #21262d;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px 13px;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover:not(:disabled), select:hover { border-color: var(--muted); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    button.primary { background: var(--accent); color: #0d1117; border-color: var(--accent); }
+    button.active { background: var(--text); color: #0d1117; border-color: var(--text); }
+    button.rumbling { border-color: var(--accent); color: var(--accent); }
+    input[type="range"] { width: 100%; accent-color: var(--accent); cursor: pointer; }
+
+    /* Storm Stage */
+    .stage-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+      background: #080c14;
+    }
+
+    .stage-wrap {
+      position: relative;
+      width: 100%;
+      height: 430px;
+      background: radial-gradient(circle at 50% 14%, #162238 0%, #080c14 75%);
+      overflow: hidden;
+    }
+
+    .stage-bg-img {
+      position: absolute; inset: 0; width: 100%; height: 100%;
+      object-fit: cover; opacity: 0.32; pointer-events: none; display: none; z-index: 1;
+    }
+
+    .stage-cloud-img {
+      position: absolute; top: -46px; left: 50%; transform: translateX(-50%);
+      height: 330px; width: auto; max-width: 90%; object-fit: contain; pointer-events: none; z-index: 2;
+    }
+
+    .stage-prop { position: absolute; bottom: 50px; pointer-events: none; z-index: 3; }
+    #assetTree { left: 7%; height: 148px; }
+    #assetMan { left: 28%; height: 96px; bottom: 42px; clip-path: inset(0 0 9% 0); }
+    #assetHouse { right: 7%; height: 120px; }
+
+    canvas#fxCanvas { position: relative; z-index: 4; display: block; width: 100%; height: 100%; }
+
+    .hud {
+      display: flex; flex-wrap: wrap; justify-content: space-between; gap: 10px;
+      padding: 10px 16px; border-top: 1px solid var(--border); background: #11161f;
+      font-size: 0.84rem; color: var(--muted);
+    }
+    .hud strong { color: var(--text); }
+
+    .controls {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 14px; margin-top: 14px;
+    }
+    .ctrl label { display: flex; justify-content: space-between; font-size: 0.83rem; color: var(--muted); margin-bottom: 6px; }
+
+    /* Discharge Timeline */
+    .timeline-steps {
+      display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-top: 12px;
+    }
+    @media (max-width: 640px) { .timeline-steps { grid-template-columns: repeat(2, 1fr); } }
+    .tl-btn { width: 100%; text-align: left; padding: 10px 12px; background: var(--card-2); }
+    .tl-btn small { display: block; color: var(--muted); font-weight: 400; font-size: 0.76rem; margin-top: 2px; }
+    .tl-btn.active small { color: #2b313a; }
+
+    .detail-panel {
+      margin-top: 12px;
+      padding: 14px;
+      background: #10151d;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: grid;
+      gap: 10px;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 8px;
+      font-size: 0.83rem;
+    }
+    .meta-box {
+      padding: 8px 10px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .meta-box span { display: block; color: var(--muted); font-size: 0.74rem; }
+    .meta-box strong { color: var(--text); }
+
+    /* Physics Inspector */
+    .ratio-bar {
+      height: 12px; background: #0c1119; border: 1px solid var(--border);
+      border-radius: 999px; overflow: hidden; margin: 10px 0;
+    }
+    .ratio-fill { height: 100%; width: 60%; background: var(--blue); transition: width 0.2s, background 0.2s; }
+
+    /* Gallery */
+    .gallery-grid {
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(185px, 1fr));
+      gap: 12px; margin-top: 14px;
+    }
+    .gallery-item {
+      background: #11161f; border: 1px solid var(--border); border-radius: 10px;
+      overflow: hidden; padding: 0; text-align: left; cursor: pointer;
+    }
+    .gallery-item:hover { border-color: var(--muted); }
+    .gallery-item.selected { border-color: var(--accent); }
+    .gallery-item img { width: 100%; height: 125px; object-fit: cover; display: block; background: #0a0e16; }
+    .gallery-item img.contain { object-fit: contain; padding: 6px; }
+    .gallery-item span { display: block; padding: 8px 10px; font-size: 0.84rem; }
+
+    /* Stopwatch & Safety */
+    .bar-wrap { height: 10px; background: #0d1117; border-radius: 999px; overflow: hidden; margin: 10px 0; }
+    .bar-fill { height: 100%; width: 25%; background: var(--accent); transition: width 0.2s; }
+
+    .safety-svg {
+      width: 100%; height: 190px; border-radius: 8px;
+      background: #0c121e; border: 1px solid var(--border); display: block; margin-top: 10px;
+    }
+
+    .scenario-box { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+    .scenario-box:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+
+    .quiz-item { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+    .quiz-item:first-of-type { border-top: none; padding-top: 0; margin-top: 0; }
+    .fb { font-size: 0.84rem; margin-top: 6px; min-height: 1.2em; }
+    .ok { color: var(--ok); }
+    .bad { color: var(--danger); }
+
+    /* Lightbox */
+    .lightbox {
+      position: fixed; inset: 0; z-index: 999; background: rgba(5, 8, 14, 0.9);
+      display: none; align-items: center; justify-content: center; padding: 18px;
+    }
+    .lightbox.open { display: flex; }
+    .lb-inner {
+      max-width: 860px; width: 100%; background: var(--card);
+      border: 1px solid var(--border); border-radius: 12px; overflow: hidden;
+    }
+    .lb-img-wrap {
+      background: #070a10; display: flex; align-items: center; justify-content: center;
+      max-height: 68vh; position: relative;
+    }
+    .lb-img-wrap img { max-width: 100%; max-height: 68vh; object-fit: contain; display: block; }
+    .lb-nav {
+      position: absolute; top: 50%; transform: translateY(-50%);
+      width: 38px; height: 38px; border-radius: 50%; padding: 0; font-size: 1.2rem;
+    }
+    .lb-nav.prev { left: 12px; }
+    .lb-nav.next { right: 12px; }
+    .lb-bar {
+      display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center;
+      gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border);
+    }
+
+    .shake { animation: shake 0.22s ease-in-out; }
+    @keyframes shake {
+      0%, 100% { transform: translate(0, 0); }
+      25% { transform: translate(-3px, 2px); }
+      50% { transform: translate(3px, -2px); }
+      75% { transform: translate(-2px, -1px); }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <!-- Hero -->
+    <header class="hero">
+      <div>
+        <h1>How Lightning Works</h1>
+        <p style="margin-bottom:14px;">An interactive ~5-minute exploration of charge separation, air breakdown, stepped leaders, flash–bang timing, and outdoor safety.</p>
+        <div class="row">
+          <button class="primary" onclick="document.getElementById('simulator').scrollIntoView({behavior:'smooth'})">1. Storm Lab</button>
+          <button onclick="document.getElementById('stopwatchSection').scrollIntoView({behavior:'smooth'})">2. Physics &amp; Timer</button>
+          <button onclick="document.getElementById('scenarios').scrollIntoView({behavior:'smooth'})">3. Safety Drill</button>
+          <button onclick="document.getElementById('gallery').scrollIntoView({behavior:'smooth'})">4. Gallery</button>
+        </div>
+      </div>
+      <img class="hero-gif" src="images/thunder-elmo.gif" alt="Thunder animation" onerror="this.style.display='none'" />
+    </header>
+
+    <!-- 1. Simulator + Detailed Discharge Timeline -->
+    <section id="simulator">
+      <div class="stage-box" id="stageCard">
+        <div class="stage-wrap">
+          <img id="stageBgImg" class="stage-bg-img" alt="Sky backdrop" />
+          <img id="stageCloudImg" class="stage-cloud-img" src="images/cloud.png" alt="Storm cloud" onerror="this.style.display='none'" />
+          <img id="assetTree" class="stage-prop" src="images/tree.png" alt="Tree" onerror="this.style.display='none'" />
+          <img id="assetMan" class="stage-prop" src="images/man.png" alt="Person" onerror="this.style.display='none'" />
+          <img id="assetHouse" class="stage-prop" src="images/house.png" alt="House" onerror="this.style.display='none'" />
+          <canvas id="fxCanvas" width="1000" height="430"></canvas>
+        </div>
+        <div class="hud">
+          <div>Status: <strong id="statusBadge">Charging</strong></div>
+          <div>Field: <strong id="fieldHud">1.8 MV/m</strong></div>
+          <div>Breakdown limit: <strong id="limitHud">3.0 MV/m</strong></div>
+          <div>Thunder delay: <strong id="delayHud">—</strong></div>
+          <div>Distance: <strong id="distHud">—</strong></div>
+          <div>Current: <strong id="ampHud">~25,000 A</strong></div>
+        </div>
+      </div>
+
+      <div class="card controls">
+        <div class="ctrl">
+          <label><span>Charge Separation</span><span id="sepLabel">65%</span></label>
+          <input id="sepSlider" type="range" min="10" max="100" value="65" />
+        </div>
+        <div class="ctrl">
+          <label><span>Electric Field</span><span id="fieldLabel">1.8 MV/m</span></label>
+          <input id="fieldSlider" type="range" min="0.5" max="4.0" step="0.1" value="1.8" />
+        </div>
+        <div class="ctrl">
+          <label><span>Air Moisture / Altitude</span><span id="humidLabel">Dry (3.0 MV/m)</span></label>
+          <input id="humidSlider" type="range" min="0" max="100" value="20" />
+        </div>
+        <div class="ctrl">
+          <label><span>Controls</span><span id="rainLabel">Rain: ON</span></label>
+          <div class="row">
+            <select id="flashType">
+              <option value="ground">Cloud-to-Ground</option>
+              <option value="cloud">Cloud-to-Cloud</option>
+              <option value="air">Air Flash</option>
+            </select>
+            <button class="primary" id="strikeBtn">Strike!</button>
+            <button id="soundBtn">Sound: OFF</button>
+            <button id="rainBtn">Rain</button>
+            <button id="togglePropsBtn" class="active">Props</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Discharge Timeline (Detailed) -->
+      <div class="card" style="margin-top:14px;">
+        <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+          <h3>Discharge Timeline (Click a stage to inspect)</h3>
+          <button id="playSeqBtn">Auto-Play Sequence</button>
+        </div>
+        <div class="timeline-steps">
+          <button class="tl-btn active" data-stage="0">1. Dipole Charge<small>Updrafts separate + and −</small></button>
+          <button class="tl-btn" data-stage="1">2. Stepped Leader<small>Ionized path steps down</small></button>
+          <button class="tl-btn" data-stage="2">3. Upward Streamer<small>Tall objects answer back</small></button>
+          <button class="tl-btn" data-stage="3">4. Return Stroke<small>~25k A flash + shockwave</small></button>
+        </div>
+
+        <div class="detail-panel" id="stageDetail">
+          <div class="row" style="justify-content:space-between;">
+            <strong id="tlTitle" style="color:var(--accent);">Stage 1: Dipole Charge Separation</strong>
+            <span id="tlTag" style="font-size:0.8rem; color:var(--blue);">Preparation Phase</span>
+          </div>
+          <p id="stageNote" style="color:var(--text);"></p>
+          <p id="stageMechanism"></p>
+          <div class="meta-grid">
+            <div class="meta-box"><span>Altitude / Zone</span><strong id="tlZone">6–12 km cumulonimbus</strong></div>
+            <div class="meta-box"><span>Typical Timescale</span><strong id="tlTime">Minutes to tens of min</strong></div>
+            <div class="meta-box"><span>Electrical Metric</span><strong id="tlMetric">~10⁸ V potential</strong></div>
+            <div class="meta-box"><span>Watch For</span><strong id="tlCue">Darkening base &amp; rumbles</strong></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Breakdown Threshold Ratio + Live Flash-Bang Stopwatch -->
+    <section class="grid-2" id="stopwatchSection">
+      <div class="card">
+        <h2>Air Breakdown Ratio</h2>
+        <p>Shows how close the current electric field is to ionizing the air gap.</p>
+        <div class="ratio-bar"><div class="ratio-fill" id="ratioFill"></div></div>
+        <div class="row" style="justify-content:space-between; font-size:0.86rem;">
+          <span>Threshold load: <strong id="ratioText">60%</strong></span>
+          <span id="ratioNote" style="color:var(--muted);">Sub-breakdown</span>
+        </div>
+        <div class="meta-grid" style="margin-top:12px;">
+          <div class="meta-box"><span>Dry Air Limit</span><strong>~3.0 MV/m</strong></div>
+          <div class="meta-box"><span>Humid / Ionized</span><strong>~2.2–2.7 MV/m</strong></div>
+          <div class="meta-box"><span>Audio File</span><strong>audio/thunder.mp3</strong></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Live Flash–Bang Stopwatch</h2>
+        <p>Press <strong>1. Flash Seen</strong> on the flash, then <strong>2. Thunder Heard</strong> when the rumble arrives.</p>
+        <div class="row" style="margin:12px 0;">
+          <button class="primary" id="swFlashBtn">1. Flash Seen</button>
+          <button id="swThunderBtn" disabled>2. Thunder Heard</button>
+          <button id="swResetBtn">Reset</button>
+        </div>
+        <div class="hud" style="border-radius:8px; border:1px solid var(--border);">
+          <div>Elapsed: <strong id="swTime">0.0 s</strong></div>
+          <div>Est. Distance: <strong id="swDist">—</strong></div>
+          <div>Advice: <strong id="swAdvice">—</strong></div>
+        </div>
+        <div style="margin-top:14px;">
+          <div class="row" style="justify-content:space-between; font-size:0.84rem;">
+            <span style="color:var(--muted);">Manual Slider Check</span>
+            <strong id="calcSecLabel">3.0 s</strong>
+          </div>
+          <input id="calcSlider" type="range" min="0" max="15" step="0.5" value="3" />
+          <div class="bar-wrap"><div class="bar-fill" id="calcBar"></div></div>
+          <div style="font-size:0.88rem;">Slider Distance: <strong id="calcDistLabel">1.03 km</strong></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. Safety Lab + Interactive Scenarios -->
+    <section class="grid-2" id="scenarios">
+      <div class="card">
+        <h2>Lightning Safety Diagrams</h2>
+        <div class="row" style="margin-top:8px;">
+          <button class="active" data-safety="direct">Direct Hit</button>
+          <button data-safety="side">Side Flash</button>
+          <button data-safety="contact">Contact</button>
+          <button data-safety="step">Step Voltage</button>
+        </div>
+        <svg class="safety-svg" id="safetySvg" viewBox="0 0 420 190"></svg>
+        <p id="safetyText" style="margin-top:8px; font-size:0.86rem;"></p>
+      </div>
+
+      <div class="card">
+        <div class="row" style="justify-content:space-between;">
+          <h2>Field Safety Drill</h2>
+          <strong id="drillScore" style="color:var(--accent); font-size:0.88rem;">Score: 0 / 4</strong>
+        </div>
+        <div class="scenario-box">
+          <div><strong>A.</strong> You are in an open field when thunder starts 2 km away.</div>
+          <div class="row" style="margin-top:6px;">
+            <button data-dr="a" data-ok="true">Move to a solid building / vehicle</button>
+            <button data-dr="a" data-ok="false">Shelter under the tallest tree</button>
+          </div>
+          <div class="fb" id="df_a"></div>
+        </div>
+        <div class="scenario-box">
+          <div><strong>B.</strong> A wet wire fence runs past a struck pole nearby.</div>
+          <div class="row" style="margin-top:6px;">
+            <button data-dr="b" data-ok="true">Keep clear — contact potential risk</button>
+            <button data-dr="b" data-ok="false">Grab it to steady yourself</button>
+          </div>
+          <div class="fb" id="df_b"></div>
+        </div>
+        <div class="scenario-box">
+          <div><strong>C.</strong> You cannot reach shelter and feel hair standing up.</div>
+          <div class="row" style="margin-top:6px;">
+            <button data-dr="c" data-ok="true">Crouch low with feet together</button>
+            <button data-dr="c" data-ok="false">Lie flat stretched out</button>
+          </div>
+          <div class="fb" id="df_c"></div>
+        </div>
+        <div class="scenario-box">
+          <div><strong>D.</strong> The last thunder was 10 minutes ago.</div>
+          <div class="row" style="margin-top:6px;">
+            <button data-dr="d" data-ok="false">Safe to resume outdoor play</button>
+            <button data-dr="d" data-ok="true">Wait ~30 min after last thunder</button>
+          </div>
+          <div class="fb" id="df_d"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Gallery -->
+    <section class="card" id="gallery">
+      <div class="row" style="justify-content:space-between;">
+        <div>
+          <h2>Storm &amp; Lightning Gallery</h2>
+          <p>Click any image to view larger or set a sky photo as the simulator backdrop.</p>
+        </div>
+        <button id="resetSkyBtn">Reset Sky</button>
+      </div>
+      <div class="gallery-grid" id="galleryGrid"></div>
+    </section>
+
+    <!-- Quick Check Quiz -->
+    <section class="card">
+      <h2 style="margin-bottom:12px;">Quick Check</h2>
+      <div class="quiz-item">
+        <div><strong>1.</strong> Roughly what electric field breaks down dry air?</div>
+        <div class="row" style="margin-top:8px;">
+          <button data-q="1" data-ok="false">300 V/m</button>
+          <button data-q="1" data-ok="true">~3 MV/m</button>
+          <button data-q="1" data-ok="false">30 V/m</button>
+        </div>
+        <div class="fb" id="qf1"></div>
+      </div>
+      <div class="quiz-item">
+        <div><strong>2.</strong> Thunder 6 seconds after the flash means the strike was about:</div>
+        <div class="row" style="margin-top:8px;">
+          <button data-q="2" data-ok="false">~0.5 km</button>
+          <button data-q="2" data-ok="true">~2.0 km</button>
+          <button data-q="2" data-ok="false">~10 km</button>
+        </div>
+        <div class="fb" id="qf2"></div>
+      </div>
+      <div class="quiz-item">
+        <div><strong>3.</strong> Why avoid standing near a tree during a storm?</div>
+        <div class="row" style="margin-top:8px;">
+          <button data-q="3" data-ok="true">Side flash &amp; step voltage</button>
+          <button data-q="3" data-ok="false">Trees block thunder</button>
+          <button data-q="3" data-ok="false">Trees stop charging</button>
+        </div>
+        <div class="fb" id="qf3"></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Lightbox -->
+  <div class="lightbox" id="lightbox" aria-hidden="true">
+    <div class="lb-inner">
+      <div class="lb-img-wrap">
+        <button class="lb-nav prev" id="lbPrev">&#8249;</button>
+        <img id="lightboxImg" alt="Preview" />
+        <button class="lb-nav next" id="lbNext">&#8250;</button>
+      </div>
+      <div class="lb-bar">
+        <div>
+          <strong id="lightboxTitle"></strong>
+          <p id="lightboxDesc" style="font-size:0.84rem;"></p>
+        </div>
+        <div class="row">
+          <button class="primary" id="lightboxApplyBtn" style="display:none;">Use as Sky Backdrop</button>
+          <button id="lightboxCloseBtn">Close</button>
+        </div>
+      </div>
+    </div>
+
+  </div>
+<footer style="text-align: center; padding: 18px 0 6px; border-top: 1px solid var(--border); color: var(--muted); font-size: 0.88rem;">
+      Made by <strong style="color: var(--text);">Vihanga Pahasara Jayasundara</strong>
+    </footer>
+  <script>
+    const GALLERY_ITEMS = [
+      { title: "Real Nighttime Lightning", desc: "Natural lightning flash in the night sky.", src: "images/thunder.gif", canSetBackdrop: false },
+      { title: "Inside a Thundercloud", desc: "How ice crystals and hail separate electric charges.", src: "images/in%20cloud.png", contain: true, canSetBackdrop: false },
+      { title: "Cumulonimbus Cloud", desc: "Towering storm cloud with a flat anvil top.", src: "images/cloud.png", contain: true, canSetBackdrop: false },
+      { title: "Mature Anvil Cloud", desc: "Flat anvil formed at the top of the troposphere.", src: "images/cloud%20image%201.jpg", canSetBackdrop: true },
+      { title: "Cumulus Buildup", desc: "Warm moist air rising into a developing storm.", src: "images/cloud%20image%202.png", canSetBackdrop: true },
+      { title: "Dusk Storm Front", desc: "Evening light across an advancing storm deck.", src: "images/cloud%20image%203.png", canSetBackdrop: true },
+      { title: "Towering Updrafts", desc: "Strong vertical growth in unstable air.", src: "images/cloud%20image%204.png", canSetBackdrop: true },
+      { title: "Tropical Storm Cell", desc: "Dark, moisture-heavy cloud base before rain.", src: "images/cloud%20image%205.png", canSetBackdrop: true },
+      { title: "Supercell Anvil", desc: "Tall cumulonimbus reaching 10–12 km high.", src: "images/cloud%20image%206.jpeg", canSetBackdrop: true }
+    ];
+
+    const baseThunderAudio = new Audio("audio/thunder.mp3");
+    baseThunderAudio.preload = "auto";
+
+    const canvas = document.getElementById("fxCanvas");
+    const ctx = canvas.getContext("2d");
+    const stageCard = document.getElementById("stageCard");
+    const stageBgImg = document.getElementById("stageBgImg");
+    const stageCloudImg = document.getElementById("stageCloudImg");
+    const assetTree = document.getElementById("assetTree");
+    const assetHouse = document.getElementById("assetHouse");
+    const assetMan = document.getElementById("assetMan");
+
+    const sepSlider = document.getElementById("sepSlider");
+    const fieldSlider = document.getElementById("fieldSlider");
+    const humidSlider = document.getElementById("humidSlider");
+    const flashType = document.getElementById("flashType");
+    const strikeBtn = document.getElementById("strikeBtn");
+    const soundBtn = document.getElementById("soundBtn");
+    const rainBtn = document.getElementById("rainBtn");
+
+    const sepLabel = document.getElementById("sepLabel");
+    const fieldLabel = document.getElementById("fieldLabel");
+    const humidLabel = document.getElementById("humidLabel");
+    const fieldHud = document.getElementById("fieldHud");
+    const limitHud = document.getElementById("limitHud");
+    const delayHud = document.getElementById("delayHud");
+    const distHud = document.getElementById("distHud");
+    const ampHud = document.getElementById("ampHud");
+    const rainLabel = document.getElementById("rainLabel");
+    const statusBadge = document.getElementById("statusBadge");
+
+    let rainOn = true, audioEnabled = false, thunderTimer = null;
+    let activeBolt = null, boltPhase = 0, flashAlpha = 0, cloudGlow = 0;
+    let timelineStage = 0, seqTimer = null;
+
+    let rainDrops = Array.from({ length: 85 }, () => ({
+      x: Math.random() * canvas.width, y: Math.random() * canvas.height,
+      len: 10 + Math.random() * 12, speed: 7 + Math.random() * 5
+    }));
+
+    function getBreakdownLimit() {
+      const h = Number(humidSlider.value);
+      return Number((3.0 - (h / 100) * 0.8).toFixed(1));
+    }
+
+    function playThunder(distanceMeters = 1000, field = 2.8) {
+      if (!audioEnabled) return;
+      const proximity = Math.max(0.3, Math.min(1, 1 - distanceMeters / 4200));
+      const sfx = baseThunderAudio.cloneNode();
+      sfx.volume = Math.min(1, (0.4 + (field / 4.0) * 0.6) * proximity);
+      soundBtn.classList.add("rumbling");
+      sfx.addEventListener("ended", () => soundBtn.classList.remove("rumbling"));
+      sfx.play().catch(() => soundBtn.classList.remove("rumbling"));
+    }
+
+    function midpointSegment(x1, y1, x2, y2, disp, depth, out) {
+      if (depth === 0) { out.push([x1, y1, x2, y2]); return; }
+      const mx = (x1 + x2) / 2 + (Math.random() - 0.5) * disp;
+      const my = (y1 + y2) / 2 + (Math.random() - 0.5) * disp * 0.35;
+      midpointSegment(x1, y1, mx, my, disp * 0.54, depth - 1, out);
+      midpointSegment(mx, my, x2, y2, disp * 0.54, depth - 1, out);
+    }
+
+    function generateBolt(type) {
+      const main = [], branches = [];
+      let targetX = 500;
+      const startY = 195, groundY = 380;
+
+      if (type === "ground") {
+        const sx = 430 + Math.random() * 140;
+        targetX = sx + (Math.random() - 0.5) * 210;
+        midpointSegment(sx, startY, targetX, groundY, 70, 5, main);
+        for (let i = 4; i < main.length - 4; i += 4) {
+          if (Math.random() < 0.6) {
+            const [bx, by] = main[i], b = [];
+            midpointSegment(bx, by, bx + (Math.random() - 0.5) * 140, Math.min(groundY - 4, by + 55 + Math.random() * 70), 34, 4, b);
+            branches.push(b);
+          }
+        }
+      } else if (type === "cloud") {
+        midpointSegment(340 + Math.random() * 60, 120, 620 + Math.random() * 70, 135, 50, 5, main);
+      } else {
+        const sx = 500 + (Math.random() - 0.5) * 90;
+        midpointSegment(sx, 190, sx + (Math.random() > 0.5 ? 200 : -200), 295, 50, 4, main);
+      }
+      return { type, main, branches, targetX };
+    }
+
+    function triggerStrike() {
+      const type = flashType.value;
+      const field = parseFloat(fieldSlider.value);
+      activeBolt = generateBolt(type);
+      boltPhase = 0; flashAlpha = 1.0; cloudGlow = 1.0;
+
+      stageCard.classList.remove("shake");
+      void stageCard.offsetWidth;
+      stageCard.classList.add("shake");
+
+      const estAmp = type === "ground" ? Math.round(22000 + field * 3200) : Math.round(9000 + field * 1500);
+      ampHud.textContent = `~${estAmp.toLocaleString()} A`;
+
+      const distanceMeters = Math.round(400 + Math.random() * 2600);
+      const delaySec = (distanceMeters / 343).toFixed(1);
+      delayHud.textContent = `${delaySec} s`;
+      distHud.textContent = `~${(distanceMeters / 1000).toFixed(2)} km`;
+
+      if (thunderTimer) clearTimeout(thunderTimer);
+      thunderTimer = setTimeout(() => playThunder(distanceMeters, field), Math.min(2500, Number(delaySec) * 550));
+    }
+
+    function strokeSegments(segs, color, width, blur) {
+      if (!segs.length) return;
+      ctx.save();
+      ctx.strokeStyle = color; ctx.lineWidth = width; ctx.lineCap = "round";
+      ctx.shadowColor = color; ctx.shadowBlur = blur;
+      ctx.beginPath();
+      for (const [x1, y1, x2, y2] of segs) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function render() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = "#11161f";
+      ctx.fillRect(0, 380, canvas.width, 50);
+
+      if (rainOn) {
+        ctx.strokeStyle = "rgba(186, 230, 253, 0.18)";
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        for (const d of rainDrops) {
+          ctx.moveTo(d.x, d.y); ctx.lineTo(d.x - 2, d.y + d.len);
+          d.y += d.speed; d.x -= 0.7;
+          if (d.y > canvas.height) { d.y = -15; d.x = Math.random() * canvas.width; }
+        }
+        ctx.stroke();
+      }
+
+      const sep = Number(sepSlider.value), field = Number(fieldSlider.value);
+      const grd = ctx.createRadialGradient(500, 120, 20, 500, 120, 260);
+      grd.addColorStop(0, `rgba(180, 224, 255, ${0.06 + cloudGlow * 0.42})`);
+      grd.addColorStop(1, "rgba(180, 224, 255, 0)");
+      ctx.fillStyle = grd;
+      ctx.fillRect(180, 0, 640, 260);
+
+      const spread = (sep / 100) * 14;
+      ctx.font = "700 17px monospace"; ctx.textAlign = "center";
+      ctx.fillStyle = "#fbbf24";
+      for (let i = 0; i < 7; i++) ctx.fillText("+", 365 + i * 45, 52 - spread * 0.3);
+      ctx.fillStyle = "#58a6ff";
+      for (let i = 0; i < 7; i++) ctx.fillText("−", 360 + i * 46, 208 + spread * 0.25);
+
+      const count = Math.min(15, Math.max(4, Math.round(field * 3.8)));
+      const startX = 500 - ((count - 1) * 38) / 2;
+      ctx.fillStyle = "#f85149";
+      for (let i = 0; i < count; i++) ctx.fillText("+", startX + i * 38, 408);
+
+      if (timelineStage === 1) {
+        strokeSegments([[500, 195, 482, 232], [482, 232, 512, 268], [512, 268, 495, 302]], "rgba(88,166,255,0.85)", 3, 10);
+      } else if (timelineStage === 2) {
+        strokeSegments([[500, 195, 482, 232], [482, 232, 512, 268], [500, 380, 504, 344]], "rgba(251,191,36,0.9)", 3, 12);
+      }
+
+      if (field >= getBreakdownLimit() + 0.5 && flashAlpha <= 0.02 && Math.random() < 0.015) triggerStrike();
+
+      if (activeBolt && flashAlpha > 0.01) {
+        boltPhase += 1;
+        const progress = Math.min(1, boltPhase / 6);
+        const visMain = activeBolt.main.slice(0, Math.max(1, Math.floor(activeBolt.main.length * progress)));
+        strokeSegments(visMain, `rgba(139, 92, 246, ${flashAlpha * 0.48})`, 14, 26);
+        strokeSegments(visMain, `rgba(88, 166, 255, ${flashAlpha * 0.85})`, 6, 14);
+        strokeSegments(visMain, `rgba(255, 253, 240, ${flashAlpha})`, 2.4, 6);
+        if (progress > 0.45) {
+          for (const b of activeBolt.branches) strokeSegments(b, `rgba(125, 211, 252, ${flashAlpha * 0.65})`, 2, 8);
+        }
+        if (activeBolt.type === "ground" && progress < 0.85) {
+          strokeSegments([[activeBolt.targetX, 380, activeBolt.targetX + (Math.random() - 0.5) * 14, 346]], `rgba(251, 191, 36, ${flashAlpha * 0.9})`, 2.2, 10);
+        }
+        ctx.fillStyle = `rgba(224, 242, 254, ${flashAlpha * 0.14})`;
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        flashAlpha *= boltPhase === 8 ? 1.15 : 0.9;
+        if (flashAlpha > 1) flashAlpha = 1;
+      }
+
+      cloudGlow *= 0.93;
+      requestAnimationFrame(render);
+    }
+
+    function syncUI() {
+      const sep = Number(sepSlider.value), field = Number(fieldSlider.value), h = Number(humidSlider.value);
+      const limit = getBreakdownLimit();
+      const pct = Math.min(100, Math.round((field / limit) * 100));
+
+      sepLabel.textContent = `${sep}%`;
+      fieldLabel.textContent = `${field.toFixed(1)} MV/m`;
+      fieldHud.textContent = `${field.toFixed(1)} MV/m`;
+      limitHud.textContent = `${limit.toFixed(1)} MV/m`;
+      humidLabel.textContent = h > 65 ? `Humid (${limit.toFixed(1)})` : h > 30 ? `Moderate (${limit.toFixed(1)})` : `Dry (${limit.toFixed(1)})`;
+
+      document.getElementById("ratioFill").style.width = `${pct}%`;
+      document.getElementById("ratioText").textContent = `${pct}%`;
+
+      if (field >= limit) {
+        statusBadge.textContent = "Breakdown";
+        statusBadge.style.color = "#f85149";
+        document.getElementById("ratioFill").style.background = "#f85149";
+        document.getElementById("ratioNote").textContent = "Ionization threshold crossed";
+      } else if (field >= limit * 0.72) {
+        statusBadge.textContent = "Leaders Forming";
+        statusBadge.style.color = "#f59e0b";
+        document.getElementById("ratioFill").style.background = "#f59e0b";
+        document.getElementById("ratioNote").textContent = "Corona & partial leaders";
+      } else {
+        statusBadge.textContent = "Charging";
+        statusBadge.style.color = "#58a6ff";
+        document.getElementById("ratioFill").style.background = "#58a6ff";
+        document.getElementById("ratioNote").textContent = "Sub-breakdown";
+      }
+    }
+
+    [sepSlider, fieldSlider, humidSlider].forEach((el) => el.addEventListener("input", syncUI));
+    strikeBtn.addEventListener("click", triggerStrike);
+    soundBtn.addEventListener("click", () => {
+      audioEnabled = !audioEnabled;
+      soundBtn.textContent = `Sound: ${audioEnabled ? "ON" : "OFF"}`;
+      if (audioEnabled) baseThunderAudio.load();
+    });
+    rainBtn.addEventListener("click", () => { rainOn = !rainOn; rainLabel.textContent = `Rain: ${rainOn ? "ON" : "OFF"}`; });
+
+    const stageDetails = [
+      {
+        title: "Stage 1: Dipole Charge Separation",
+        tag: "Preparation Phase",
+        note: "Light ice crystals move upward while heavier hail drops lower, building a strong vertical voltage gradient.",
+        mech: "Collisions between graupel/hail and ice crystals inside turbulent updrafts transfer charge, leaving (+) near the anvil and (−) near the cloud base.",
+        zone: "6–12 km cumulonimbus", time: "Minutes to tens of min", metric: "~10⁸ V potential", cue: "Darkening base & distant rumbles"
+      },
+      {
+        title: "Stage 2: Stepped Leader",
+        tag: "Air Breakdown",
+        note: "A negatively charged stepped leader ionizes air in ~50 m jumps, branching downward toward the ground.",
+        mech: "Once the local electric field exceeds the breakdown limit, electron avalanches carve zigzagging channels that pause and branch repeatedly.",
+        zone: "Cloud base to ~50–100 m", time: "~1–20 ms", metric: "~100–1,000 A channel", cue: "Faint pre-flash branching"
+      },
+      {
+        title: "Stage 3: Upward Streamer",
+        tag: "Attachment Phase",
+        note: "Tall objects like trees, poles, and roofs launch upward positive streamers to meet the approaching leader.",
+        mech: "Induced ground charges concentrate at sharp or elevated points, accelerating a connecting channel across the final gap.",
+        zone: "0–100 m above ground", time: "Microseconds before strike", metric: "Field spike at tips", cue: "Attachment just before flash"
+      },
+      {
+        title: "Stage 4: Return Stroke & Thunder",
+        tag: "Discharge & Shockwave",
+        note: "Once connected, the return stroke surges at ~25,000+ A and sends out a thunder shockwave.",
+        mech: "Superheated air (>6,000 °C+) expands violently, creating an acoustic pressure wave that lags light at ~343 m/s.",
+        zone: "Full cloud-to-ground path", time: "~20 ms stroke / seconds delay", metric: "~25,000–30,000 A peak", cue: "Blinding flash + rolling thunder"
+      }
+    ];
+
+    const tlButtons = document.querySelectorAll(".tl-btn");
+    function setTimelineStage(idx) {
+      timelineStage = idx;
+      const d = stageDetails[idx];
+      tlButtons.forEach((b, i) => b.classList.toggle("active", i === idx));
+      document.getElementById("tlTitle").textContent = d.title;
+      document.getElementById("tlTag").textContent = d.tag;
+      document.getElementById("stageNote").textContent = d.note;
+      document.getElementById("stageMechanism").textContent = d.mech;
+      document.getElementById("tlZone").textContent = d.zone;
+      document.getElementById("tlTime").textContent = d.time;
+      document.getElementById("tlMetric").textContent = d.metric;
+      document.getElementById("tlCue").textContent = d.cue;
+      if (idx === 3) triggerStrike();
+    }
+    tlButtons.forEach((btn) => btn.addEventListener("click", () => setTimelineStage(Number(btn.dataset.stage))));
+    setTimelineStage(0);
+
+    document.getElementById("playSeqBtn").addEventListener("click", () => {
+      if (seqTimer) { clearInterval(seqTimer); seqTimer = null; return; }
+      let i = 0;
+      setTimelineStage(0);
+      seqTimer = setInterval(() => {
+        i++;
+        if (i >= 4) { clearInterval(seqTimer); seqTimer = null; return; }
+        setTimelineStage(i);
+      }, 1500);
+    });
+
+    // Live Flash-Bang Stopwatch (fixed click handler)
+    let flashAt = null, swInterval = null;
+    const swFlashBtn = document.getElementById("swFlashBtn");
+    const swThunderBtn = document.getElementById("swThunderBtn");
+
+    swFlashBtn.addEventListener("click", () => {
+      flashAt = performance.now();
+      swThunderBtn.disabled = false;
+      clearInterval(swInterval);
+      swInterval = setInterval(() => {
+        if (flashAt === null) return;
+        const s = (performance.now() - flashAt) / 1000;
+        document.getElementById("swTime").textContent = `${s.toFixed(1)} s`;
+      }, 100);
+    });
+
+    swThunderBtn.addEventListener("click", () => {
+      if (flashAt === null) return;
+      const elapsedSec = (performance.now() - flashAt) / 1000;
+      const distMeters = elapsedSec * 343;
+      const km = distMeters / 1000;
+
+      clearInterval(swInterval);
+      swInterval = null;
+      flashAt = null;
+      swThunderBtn.disabled = true;
+
+      document.getElementById("swTime").textContent = `${elapsedSec.toFixed(1)} s`;
+      document.getElementById("swDist").textContent = `${km.toFixed(2)} km`;
+      document.getElementById("swAdvice").textContent = km < 2 ? "Seek shelter" : km < 5 ? "Stay indoors" : "Monitor";
+      playThunder(distMeters, parseFloat(fieldSlider.value));
+    });
+
+    document.getElementById("swResetBtn").addEventListener("click", () => {
+      clearInterval(swInterval); swInterval = null; flashAt = null; swThunderBtn.disabled = true;
+      document.getElementById("swTime").textContent = "0.0 s";
+      document.getElementById("swDist").textContent = "—";
+      document.getElementById("swAdvice").textContent = "—";
+    });
+
+    // Slider distance
+    const calcSlider = document.getElementById("calcSlider");
+    function updateCalc() {
+      const s = Number(calcSlider.value);
+      document.getElementById("calcSecLabel").textContent = `${s.toFixed(1)} s`;
+      document.getElementById("calcDistLabel").textContent = `${((s * 343) / 1000).toFixed(2)} km`;
+      document.getElementById("calcBar").style.width = `${(s / 15) * 100}%`;
+    }
+    calcSlider.addEventListener("input", updateCalc);
+    updateCalc();
+
+    // Safety Lab
+    const safetySvg = document.getElementById("safetySvg");
+    const safetyText = document.getElementById("safetyText");
+    const clip = `<defs><clipPath id="mc"><rect x="0" y="0" width="420" height="156"/></clipPath></defs>`;
+    const safetyInfo = {
+      direct: { text: "Direct Hit: Lightning strikes an exposed person directly.", svg: `${clip}<rect x="0" y="156" width="420" height="44" fill="#16212f"/><image href="images/man.png" x="178" y="72" width="64" height="92" clip-path="url(#mc)" preserveAspectRatio="xMidYMax meet"/><polyline points="210,8 192,40 214,48 196,76" fill="none" stroke="#fbbf24" stroke-width="5"/>` },
+      side: { text: "Side Flash: Current jumps sideways from a struck tree to a nearby person.", svg: `${clip}<rect x="0" y="156" width="420" height="44" fill="#16212f"/><image href="images/tree.png" x="80" y="26" width="116" height="132" preserveAspectRatio="xMidYMax meet"/><image href="images/man.png" x="188" y="80" width="56" height="84" clip-path="url(#mc)" preserveAspectRatio="xMidYMax meet"/><polyline points="138,4 126,34 144,42 138,88" fill="none" stroke="#fbbf24" stroke-width="4"/><polyline points="148,98 178,102 200,112" fill="none" stroke="#f85149" stroke-width="4"/>` },
+      contact: { text: "Contact Potential: Touching a struck tree or metal object sends current through your body.", svg: `${clip}<rect x="0" y="156" width="420" height="44" fill="#16212f"/><image href="images/tree.png" x="92" y="26" width="116" height="132" preserveAspectRatio="xMidYMax meet"/><image href="images/man.png" x="158" y="80" width="56" height="84" clip-path="url(#mc)" preserveAspectRatio="xMidYMax meet"/><line x1="178" y1="112" x2="152" y2="112" stroke="#f85149" stroke-width="4"/><polyline points="150,4 140,34 156,46 150,112" fill="none" stroke="#fbbf24" stroke-width="4"/>` },
+      step: { text: "Step Voltage: Ground current creates a voltage difference between your two feet.", svg: `${clip}<rect x="0" y="156" width="420" height="44" fill="#16212f"/><image href="images/tree.png" x="48" y="30" width="108" height="128" preserveAspectRatio="xMidYMax meet"/><polyline points="102,4 92,34 110,44 102,154" fill="none" stroke="#fbbf24" stroke-width="4"/><line x1="102" y1="162" x2="310" y2="162" stroke="#58a6ff" stroke-width="4" stroke-dasharray="8 6"/><image href="images/man.png" x="218" y="78" width="58" height="86" clip-path="url(#mc)" preserveAspectRatio="xMidYMax meet"/>` }
+    };
+    document.querySelectorAll("[data-safety]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll("[data-safety]").forEach((b) => b.classList.remove("active"));
+        btn.classList.add("active");
+        safetySvg.innerHTML = safetyInfo[btn.dataset.safety].svg;
+        safetyText.textContent = safetyInfo[btn.dataset.safety].text;
+      });
+    });
+    safetySvg.innerHTML = safetyInfo.direct.svg;
+    safetyText.textContent = safetyInfo.direct.text;
+
+    // Safety Drill Score
+    const drillSolved = new Set();
+    document.querySelectorAll("[data-dr]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const k = btn.dataset.dr, ok = btn.dataset.ok === "true";
+        const fb = document.getElementById("df_" + k);
+        fb.textContent = ok ? "Good call!" : "Risky choice — try the other option.";
+        fb.className = "fb " + (ok ? "ok" : "bad");
+        if (ok) drillSolved.add(k);
+        document.getElementById("drillScore").textContent = `Score: ${drillSolved.size} / 4`;
+      });
+    });
+
+    // Props toggle
+    let propsVisible = true;
+    const togglePropsBtn = document.getElementById("togglePropsBtn");
+    togglePropsBtn.addEventListener("click", () => {
+      propsVisible = !propsVisible;
+      const d = propsVisible ? "block" : "none";
+      assetTree.style.display = assetHouse.style.display = assetMan.style.display = d;
+      togglePropsBtn.classList.toggle("active", propsVisible);
+    });
+
+    // Gallery & Lightbox
+    const galleryGrid = document.getElementById("galleryGrid");
+    const lightbox = document.getElementById("lightbox");
+    const lightboxImg = document.getElementById("lightboxImg");
+    const lightboxTitle = document.getElementById("lightboxTitle");
+    const lightboxDesc = document.getElementById("lightboxDesc");
+    const lightboxApplyBtn = document.getElementById("lightboxApplyBtn");
+    let currentIndex = 0, activeBackdropSrc = "";
+
+    function renderGallery() {
+      galleryGrid.innerHTML = "";
+      GALLERY_ITEMS.forEach((item, idx) => {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "gallery-item" + (item.src === activeBackdropSrc ? " selected" : "");
+        btn.innerHTML = `<img src="${item.src}" alt="${item.title}" class="${item.contain ? "contain" : ""}"><span>${item.title}</span>`;
+        btn.addEventListener("click", () => openLightbox(idx));
+        galleryGrid.appendChild(btn);
+      });
+    }
+    function openLightbox(idx) {
+      currentIndex = (idx + GALLERY_ITEMS.length) % GALLERY_ITEMS.length;
+      const item = GALLERY_ITEMS[currentIndex];
+      lightboxImg.src = item.src; lightboxTitle.textContent = item.title; lightboxDesc.textContent = item.desc;
+      lightboxApplyBtn.style.display = item.canSetBackdrop ? "inline-block" : "none";
+      lightbox.classList.add("open");
+    }
+    document.getElementById("lbPrev").addEventListener("click", () => openLightbox(currentIndex - 1));
+    document.getElementById("lbNext").addEventListener("click", () => openLightbox(currentIndex + 1));
+    document.getElementById("lightboxCloseBtn").addEventListener("click", () => lightbox.classList.remove("open"));
+    lightbox.addEventListener("click", (e) => { if (e.target === lightbox) lightbox.classList.remove("open"); });
+    document.addEventListener("keydown", (e) => {
+      if (!lightbox.classList.contains("open")) return;
+      if (e.key === "Escape") lightbox.classList.remove("open");
+      if (e.key === "ArrowLeft") openLightbox(currentIndex - 1);
+      if (e.key === "ArrowRight") openLightbox(currentIndex + 1);
+    });
+    lightboxApplyBtn.addEventListener("click", () => {
+      const item = GALLERY_ITEMS[currentIndex];
+      activeBackdropSrc = item.src; stageBgImg.src = item.src; stageBgImg.style.display = "block";
+      renderGallery(); lightbox.classList.remove("open");
+    });
+    document.getElementById("resetSkyBtn").addEventListener("click", () => {
+      activeBackdropSrc = ""; stageBgImg.style.display = "none"; renderGallery();
+    });
+    renderGallery();
+
+    // Quick Quiz
+    document.querySelectorAll("[data-q]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const fb = document.getElementById("qf" + btn.dataset.q);
+        const ok = btn.dataset.ok === "true";
+        fb.textContent = ok ? "Correct!" : "Try again.";
+        fb.className = "fb " + (ok ? "ok" : "bad");
+      });
+    });
+
+    syncUI();
+    render();
+  </script>
+</body>
+</html>
